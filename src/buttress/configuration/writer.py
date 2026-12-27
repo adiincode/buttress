@@ -27,7 +27,7 @@ _KEY_ASSIGN_RE = re.compile(r"^\s*([A-Za-z0-9_-]+)\s*=\s*(.*)$")
 
 def _format_toml_assignment(key: str, value: Any) -> str:
     """Format a single key = value assignment as valid TOML."""
-    rendered = tomli_w.dumps({key: value}).rstrip("\n")
+    rendered = _inline_assignment(key, value) if isinstance(value, dict) else tomli_w.dumps({key: value}).rstrip("\n")
     return rendered
 
 
@@ -234,3 +234,9 @@ def atomic_update_toml_preserving_comments(
 
         atomic_write_bytes(target, patched.encode("utf-8"), validate_func=_verify)
         return dict(parsed)
+
+
+def _inline_assignment(key: str, value: dict[str, Any]) -> str:
+    """Render a dict value as a single-line inline table assignment."""
+    inline = tomli_w.dumps({'_value': [[value]]}).strip().removeprefix('_value = [[').removesuffix(']]')
+    return f'{key} = {inline}'
