@@ -315,13 +315,80 @@ class TestJsonSchemaAndPrecedence:
 
 
 def test_patch_toml_dict_value_keeps_following_keys_in_scope() -> None:
-    import tomllib
+    import sys
+
+    if sys.version_info >= (3, 11):
+        import tomllib
+    else:
+        import tomli as tomllib
 
     from buttress.configuration.writer import patch_toml_keys_preserving_comments
 
-    original = chr(10).join(['key = 1', 'other = 2', ''])
-    assert original.startswith('key = 1')  # '[section]'\nkey = 1\nother = 2\n', encoding='utf-8')
-    patched = patch_toml_keys_preserving_comments(original, {'key': {'a': 1}})
-    assert tomllib.loads(patched) == {'key': {'a': 1}, 'other': 2}
-    assert '[key]' not in patched
-    assert 'other = 2' in patched
+    # Standalone buttress.toml: existing scalar replaced with dict, trailing keys stay at root
+    original = "key = 1\nother = 2\n"
+    patched = patch_toml_keys_preserving_comments(original, {"key": {"a": 1}})
+    assert tomllib.loads(patched) == {"key": {"a": 1}, "other": 2}
+    assert "[key]" not in patched
+    assert "other = 2" in patched
+
+    # Standalone buttress.toml: baseline dict update with inline comment preserved
+    buttress_toml = '# top comment\nbaseline = { path = "a.json" }  # keep note\nstrict = true\n'
+    patched_b = patch_toml_keys_preserving_comments(
+        buttress_toml,
+        {"baseline": {"path": "b.json"}},
+    )
+    assert tomllib.loads(patched_b) == {"baseline": {"path": "b.json"}, "strict": True}
+    assert "# top comment" in patched_b
+    assert "# keep note" in patched_b
+    assert "[baseline]" not in patched_b
+
+    # pyproject.toml: keeps patched dict and following keys inside [tool.buttress]
+    pyproject_toml = (
+        '[project]\nname = "demo"\n\n'
+        '[tool.buttress]\nbaseline = { path = "a.json" }\nstrict = true\n'
+    )
+    patched_p = patch_toml_keys_preserving_comments(
+        pyproject_toml,
+        {"baseline": {"path": "b.json"}},
+        is_pyproject=True,
+    )
+    parsed_p = tomllib.loads(patched_p)
+    assert parsed_p == {
+        "project": {"name": "demo"},
+        "tool": {"buttress": {"baseline": {"path": "b.json"}, "strict": True}},
+    }
+    assert "[baseline]" not in patched_p
+
+
+def test_patch_toml_dict_value_handles_empty_nested_and_special_values() -> None:
+    import datetime
+    import sys
+
+    if sys.version_info >= (3, 11):
+        import tomllib
+    else:
+        import tomli as tomllib
+
+    from buttress.configuration.writer import patch_toml_keys_preserving_comments
+
+    complex_val = {
+        "nested": {"b": 2, "c": [1, 2, 3]},
+        "long": "x" * 120,
+        "text": 'line1\nline2 "quoted" a=b',
+        "dotted.key": True,
+        "when": datetime.date(2026, 12, 27),
+        "arr": [{"p": 1, "q": "z" * 80}],
+        "empty_inner": {},
+    }
+    original = "existing = 1\nstrict = false\n"
+    patched = patch_toml_keys_preserving_comments(
+        original,
+        {"existing": {}, "meta": complex_val},
+    )
+    assert tomllib.loads(patched) == {
+        "existing": {},
+        "strict": False,
+        "meta": complex_val,
+    }
+    assert "[existing]" not in patched
+    assert "[meta]" not in patched
