@@ -478,24 +478,23 @@ class ManifestParser:
         try:
             content = path.read_text(encoding="utf-8")
             cfg.read_string(content, source=str(path))
+            install_reqs = cfg.get("options", "install_requires", fallback="") if cfg.has_section("options") else ""
+            extras = list(cfg.items("options.extras_require")) if cfg.has_section("options.extras_require") else []
         except (OSError, UnicodeDecodeError, configparser.Error) as exc:
             raise ManifestParseError(str(path), str(exc)) from exc
 
-        if cfg.has_section("options"):
-            install_reqs = cfg.get("options", "install_requires", fallback="")
-            for line in install_reqs.splitlines():
+        for line in install_reqs.splitlines():
+            name = self._extract_req_name(line, path)
+            if name:
+                deps.production.add(name)
+
+        for extra, val in extras:
+            is_dev = extra.lower() in {"dev", "test", "docs"}
+            target_set = deps.development if is_dev else deps.optional
+            for line in val.splitlines():
                 name = self._extract_req_name(line, path)
                 if name:
-                    deps.production.add(name)
-
-        if cfg.has_section("options.extras_require"):
-            for extra, val in cfg.items("options.extras_require"):
-                is_dev = extra.lower() in {"dev", "test", "docs"}
-                target_set = deps.development if is_dev else deps.optional
-                for line in val.splitlines():
-                    name = self._extract_req_name(line, path)
-                    if name:
-                        target_set.add(name)
+                    target_set.add(name)
         deps.manifest_sources.append(path)
         return deps
 

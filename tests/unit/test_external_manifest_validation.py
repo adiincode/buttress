@@ -1141,3 +1141,53 @@ class TestManifestParserErrorHandling:
         )
         deps = ManifestParser(tmp_path).parse_setup_cfg(setup_cfg)
         assert deps.production == {'pkg'}
+
+    def test_parse_setup_cfg_accepts_percent_in_extras_and_markers(self, tmp_path: Path) -> None:
+        setup_cfg = tmp_path / "setup.cfg"
+        setup_cfg.write_text(
+            "[options]\n"
+            "install_requires =\n"
+            '    core-pkg @ https://example.com/org%2Fcore%2B1%200.whl ; python_version >= "3.10"\n'
+            "    requests>=2.28\n"
+            "\n"
+            "[options.extras_require]\n"
+            "test =\n"
+            "    test-helper @ https://example.com/test%20helper-1.0.whl\n"
+            "    pytest>=8.0\n"
+            "custom =\n"
+            "    opt-pkg @ https://example.com/opt%%20pkg-2.0.tar.gz\n",
+            encoding="utf-8",
+        )
+
+        deps = ManifestParser(tmp_path).parse_all()
+        assert deps.production == {"core-pkg", "requests"}
+        assert deps.development == {"test-helper", "pytest"}
+        assert deps.optional == {"opt-pkg"}
+
+    @pytest.mark.parametrize("failing_method", ["get", "items"])
+    def test_parse_setup_cfg_wraps_configparser_errors_from_reads(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        failing_method: str,
+    ) -> None:
+        import configparser
+
+        setup_cfg = tmp_path / "setup.cfg"
+        setup_cfg.write_text(
+            "[options]\n"
+            "install_requires =\n"
+            "    click>=8.0\n"
+            "[options.extras_require]\n"
+            "test =\n"
+            "    pytest>=8.0\n",
+            encoding="utf-8",
+        )
+
+        def raise_cfg_error(*args: object, **kwargs: object) -> object:
+            raise configparser.Error("simulated read failure")
+
+        monkeypatch.setattr(configparser.ConfigParser, failing_method, raise_cfg_error)
+
+        with pytest.raises(ManifestParseError, match="simulated read failure"):
+            ManifestParser(tmp_path).parse_setup_cfg(setup_cfg)
