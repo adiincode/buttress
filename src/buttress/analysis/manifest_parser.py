@@ -474,7 +474,7 @@ class ManifestParser:
         import configparser
 
         deps = DeclaredDependencies()
-        cfg = configparser.ConfigParser()
+        cfg = configparser.ConfigParser(interpolation=None)
         try:
             content = path.read_text(encoding="utf-8")
             cfg.read_string(content, source=str(path))
