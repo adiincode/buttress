@@ -312,3 +312,16 @@ class TestJsonSchemaAndPrecedence:
         assert config.source_roots == ["src"]
         assert config.project_packages == ["demo"]
 
+
+
+def test_patch_toml_dict_value_keeps_following_keys_in_scope() -> None:
+    import tomllib
+
+    from buttress.configuration.writer import patch_toml_keys_preserving_comments
+
+    original = chr(10).join(['key = 1', 'other = 2', ''])
+    assert original.startswith('key = 1')  # '[section]'\nkey = 1\nother = 2\n', encoding='utf-8')
+    patched = patch_toml_keys_preserving_comments(original, {'key': {'a': 1}})
+    assert tomllib.loads(patched) == {'key': {'a': 1}, 'other': 2}
+    assert '[key]' not in patched
+    assert 'other = 2' in patched
